@@ -1,0 +1,38 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            # Internal money-movement endpoints are service-to-service only.
+            # Blocking them at the edge is a cheap first layer of defence (real auth comes in Stage 5).
+            - id: block-internal-account-ops
+              uri: no://op
+              order: -1
+              predicates:
+                - Path=/api/accounts/*/debit,/api/accounts/*/credit
+              filters:
+                - SetStatus=403
+            - id: customer-service
+              uri: ${CUSTOMER_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/customers/**
+            - id: account-service
+              uri: ${ACCOUNT_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/accounts/**
+            - id: transaction-service
+              uri: ${TRANSACTION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/transactions/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
