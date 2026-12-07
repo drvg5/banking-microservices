@@ -1,7 +1,7 @@
 # Banking Microservices: a learning platform
 
 A small but realistic banking backend, built **one architectural concept at a time**.
-Each stage is a git tag plus a write-up in [`docs/stages/`](docs/stages) that explains the
+Each stage is frozen as a `stage-N` branch (check it out to see the code at that point), plus a write-up in [`docs/stages/`](docs/stages) that explains the
 concept, the trade-offs, and how to talk about it in a senior / lead / architect interview.
 
 **Stack:** Java 21 · Spring Boot 3.5 · Spring Cloud 2025.0 (Gateway) · PostgreSQL 16 · Flyway · Docker Compose
