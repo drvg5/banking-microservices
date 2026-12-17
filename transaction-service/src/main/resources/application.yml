@@ -8,6 +8,8 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/transaction_db}
     username: ${DB_USER:bank}
     password: ${DB_PASSWORD:bank}
+    hikari:
+      connection-timeout: 3000
   jpa:
     hibernate:
       ddl-auto: validate
@@ -16,9 +18,55 @@ spring:
 clients:
   account-service:
     url: ${ACCOUNT_SERVICE_URL:http://localhost:8082}
+    connect-timeout: 1s
+    read-timeout: 2s     # p99 of account-service is ~tens of ms; 2s is "clearly broken", not "a bit slow"
+
+# Worst case for one call: 3 attempts x 2s read timeout + ~0.6s backoff ≈ 6.6s.
+# The gateway's response-timeout (8s) is set ABOVE that, so the inner layer gives up first and
+# returns a meaningful error. Timeouts must shrink as you go deeper into the call chain.
+resilience4j:
+  retry:
+    instances:
+      accountService:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        enable-randomized-wait: true          # jitter: avoids synchronized retry storms
+        randomized-wait-factor: 0.5
+        retry-exceptions:
+          - org.springframework.web.client.ResourceAccessException      # timeout, connection refused
+          - org.springframework.web.client.HttpServerErrorException     # 5xx
+          - com.bank.transaction.client.ConcurrentUpdateException       # 409 optimistic-lock conflict
+        # Not retried: business 4xx (AccountOperationException), and CallNotPermittedException
+        # (retrying against an open breaker just burns time).
+  circuitbreaker:
+    instances:
+      accountService:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-duration-threshold: 1500ms
+        slow-call-rate-threshold: 50          # slow is the new down: trip on latency, not only errors
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        ignore-exceptions:
+          - com.bank.transaction.client.AccountOperationException      # "insufficient funds" is a healthy answer
+          - com.bank.transaction.client.ConcurrentUpdateException
+  bulkhead:
+    instances:
+      accountService:
+        max-concurrent-calls: 20              # at most 20 of the ~200 Tomcat threads may wait on account-service
+        max-wait-duration: 50ms
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,circuitbreakers,circuitbreakerevents,retries,retryevents,bulkheads
+  # An open breaker means a dependency is down, not this service. Keep it out of health/liveness.
+  health:
+    circuitbreakers:
+      enabled: false

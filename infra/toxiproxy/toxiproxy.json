@@ -1,0 +1,8 @@
+[
+  {
+    "name": "account-service",
+    "listen": "0.0.0.0:8666",
+    "upstream": "account-service:8082",
+    "enabled": true
+  }
+]

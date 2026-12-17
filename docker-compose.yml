@@ -44,10 +44,20 @@ services:
     environment:
       <<: *db-env
       DB_URL: jdbc:postgresql://postgres:5432/transaction_db
-      ACCOUNT_SERVICE_URL: http://account-service:8082
+      # Goes through Toxiproxy so we can inject latency and outages (see scripts/chaos.sh).
+      ACCOUNT_SERVICE_URL: http://toxiproxy:8666
     depends_on:
       postgres: { condition: service_healthy }
+      toxiproxy: { condition: service_started }
     ports: ["8083:8083"]
+
+  # Chaos proxy between transaction-service and account-service (Stage 1).
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes:
+      - ./infra/toxiproxy/toxiproxy.json:/config/toxiproxy.json:ro
+    ports: ["8474:8474"]
 
   api-gateway:
     build: { context: ., args: { SERVICE: api-gateway } }

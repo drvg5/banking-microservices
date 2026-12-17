@@ -2,11 +2,11 @@ package com.bank.account.service;
 
 import com.bank.account.api.AccountDtos.OpenAccountRequest;
 import com.bank.account.client.CustomerClient;
-import com.bank.account.domain.Account;
-import com.bank.account.domain.AccountRepository;
-import com.bank.account.domain.AccountStatus;
+import com.bank.account.domain.*;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.security.SecureRandom;
@@ -19,14 +19,23 @@ public class AccountService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final AccountRepository repository;
+    private final AccountOperationRepository operations;
     private final CustomerClient customerClient;
+    private final TransactionTemplate tx;
 
-    public AccountService(AccountRepository repository, CustomerClient customerClient) {
+    public AccountService(AccountRepository repository, AccountOperationRepository operations,
+                          CustomerClient customerClient, TransactionTemplate tx) {
         this.repository = repository;
+        this.operations = operations;
         this.customerClient = customerClient;
+        this.tx = tx;
     }
 
-    @Transactional
+    /**
+     * Deliberately NOT @Transactional: the remote call happens first, outside any DB transaction.
+     * Holding a pooled connection open while waiting on the network is how one slow dependency
+     * exhausts your connection pool (Stage 0 had this bug).
+     */
     public Account open(OpenAccountRequest request) {
         // Cross-service validation: the customer must exist in customer-service.
         customerClient.getCustomer(request.customerId());
@@ -44,18 +53,50 @@ public class AccountService {
         return repository.findByCustomerId(customerId);
     }
 
-    @Transactional
-    public Account debit(UUID id, BigDecimal amount) {
+    public Account debit(UUID id, BigDecimal amount, String operationId) {
+        return apply(id, OperationType.DEBIT, amount, operationId);
+    }
+
+    public Account credit(UUID id, BigDecimal amount, String operationId) {
+        return apply(id, OperationType.CREDIT, amount, operationId);
+    }
+
+    /**
+     * Idempotent balance change. The balance update and the operation record commit in ONE local
+     * transaction, so "applied" and "recorded" can never disagree.
+     *
+     * Race: a caller's timeout fires, it retries, and the original request is still running. Both
+     * miss the lookup; the primary key on operation_id lets exactly one insert win. The loser gets a
+     * constraint violation, and we answer it with the winner's result instead of an error.
+     */
+    private Account apply(UUID id, OperationType type, BigDecimal amount, String operationId) {
+        try {
+            return tx.execute(status -> applyOnce(id, type, amount, operationId));
+        } catch (DataIntegrityViolationException concurrentDuplicate) {
+            return tx.execute(status -> replay(id, type, amount, operationId));
+        }
+    }
+
+    private Account applyOnce(UUID id, OperationType type, BigDecimal amount, String operationId) {
+        if (operations.existsById(operationId)) {
+            return replay(id, type, amount, operationId);
+        }
         Account account = get(id);
-        account.debit(amount);
+        if (type == OperationType.DEBIT) {
+            account.debit(amount);
+        } else {
+            account.credit(amount);
+        }
+        operations.saveAndFlush(new AccountOperation(operationId, id, type, amount));
         return repository.saveAndFlush(account);
     }
 
-    @Transactional
-    public Account credit(UUID id, BigDecimal amount) {
-        Account account = get(id);
-        account.credit(amount);
-        return repository.saveAndFlush(account);
+    private Account replay(UUID id, OperationType type, BigDecimal amount, String operationId) {
+        AccountOperation previous = operations.findById(operationId).orElseThrow();
+        if (!previous.matches(id, type, amount)) {
+            throw new IdempotencyKeyReuseException(operationId);
+        }
+        return get(id);
     }
 
     @Transactional

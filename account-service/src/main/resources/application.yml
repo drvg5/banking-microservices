@@ -8,6 +8,8 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/account_db}
     username: ${DB_USER:bank}
     password: ${DB_PASSWORD:bank}
+    hikari:
+      connection-timeout: 3000   # fail fast when the pool is exhausted instead of queueing for 30s
   jpa:
     hibernate:
       ddl-auto: validate
@@ -16,9 +18,44 @@ spring:
 clients:
   customer-service:
     url: ${CUSTOMER_SERVICE_URL:http://localhost:8081}
+    connect-timeout: 1s
+    read-timeout: 2s
+
+resilience4j:
+  retry:
+    instances:
+      customerService:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        enable-randomized-wait: true          # jitter: stops every client retrying in lock-step
+        randomized-wait-factor: 0.5
+        retry-exceptions:
+          - org.springframework.web.client.ResourceAccessException      # timeouts, connection refused
+          - org.springframework.web.client.HttpServerErrorException     # 5xx
+  circuitbreaker:
+    instances:
+      customerService:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-duration-threshold: 1500ms
+        slow-call-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        ignore-exceptions:
+          - com.bank.account.client.CustomerClient$CustomerNotFoundException   # a 404 is a healthy answer
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,circuitbreakers,circuitbreakerevents,retries,retryevents
+  # Keep breaker state OUT of the health check: an open breaker means a dependency is down, not
+  # this service. Wiring it into liveness gets healthy pods restarted in a loop on Kubernetes.
+  health:
+    circuitbreakers:
+      enabled: false

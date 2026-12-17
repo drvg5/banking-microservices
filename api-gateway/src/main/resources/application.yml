@@ -8,6 +8,11 @@ spring:
     gateway:
       server:
         webflux:
+          # Edge timeouts: the outermost layer has the LONGEST budget, so inner services time out
+          # first and return a meaningful error instead of the gateway cutting them off mid-flight.
+          httpclient:
+            connect-timeout: 2000
+            response-timeout: 8s
           routes:
             # Internal money-movement endpoints are service-to-service only.
             # Blocking them at the edge is a cheap first layer of defence (real auth comes in Stage 5).
