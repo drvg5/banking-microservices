@@ -41,14 +41,19 @@ public class AccountController {
         return AccountResponse.from(service.changeStatus(id, request.status()));
     }
 
-    /** Internal endpoints used by transaction-service. Not routed through the gateway. */
+    /**
+     * Internal endpoints used by transaction-service. Blocked at the gateway.
+     * Idempotency-Key is required so the caller can safely retry after a timeout.
+     */
     @PostMapping("/{id}/debit")
-    public AccountResponse debit(@PathVariable UUID id, @Valid @RequestBody AmountRequest request) {
-        return AccountResponse.from(service.debit(id, request.amount()));
+    public AccountResponse debit(@PathVariable UUID id, @RequestHeader("Idempotency-Key") String operationId,
+                                 @Valid @RequestBody AmountRequest request) {
+        return AccountResponse.from(service.debit(id, request.amount(), operationId));
     }
 
     @PostMapping("/{id}/credit")
-    public AccountResponse credit(@PathVariable UUID id, @Valid @RequestBody AmountRequest request) {
-        return AccountResponse.from(service.credit(id, request.amount()));
+    public AccountResponse credit(@PathVariable UUID id, @RequestHeader("Idempotency-Key") String operationId,
+                                  @Valid @RequestBody AmountRequest request) {
+        return AccountResponse.from(service.credit(id, request.amount(), operationId));
     }
 }

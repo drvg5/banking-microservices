@@ -65,6 +65,15 @@ public class Transaction {
     public void compensated(String reason) { transition(TransactionStatus.COMPENSATED, reason); }
     public void needsReview(String reason) { transition(TransactionStatus.NEEDS_REVIEW, reason); }
 
+    /** Stay PENDING but record why: used when the outcome of a remote step is not yet known. */
+    public void markInDoubt(String reason) {
+        if (status != TransactionStatus.PENDING) {
+            throw new IllegalStateException("Transaction " + id + " already " + status);
+        }
+        this.failureReason = reason;
+        this.updatedAt = Instant.now();
+    }
+
     private void transition(TransactionStatus next, String reason) {
         if (status != TransactionStatus.PENDING) {
             throw new IllegalStateException("Transaction " + id + " already " + status);

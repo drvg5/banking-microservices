@@ -1,6 +1,8 @@
 package com.bank.account.api;
 
 import com.bank.account.client.CustomerClient.CustomerNotFoundException;
+import com.bank.account.client.CustomerServiceUnavailableException;
+import com.bank.account.service.IdempotencyKeyReuseException;
 import com.bank.account.domain.AccountNotActiveException;
 import com.bank.account.domain.InsufficientFundsException;
 import com.bank.account.service.AccountNotFoundException;
@@ -26,6 +28,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({InsufficientFundsException.class, AccountNotActiveException.class})
     public ProblemDetail businessRule(RuntimeException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+    }
+
+    @ExceptionHandler(IdempotencyKeyReuseException.class)
+    public ProblemDetail keyReuse(IdempotencyKeyReuseException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+    }
+
+    @ExceptionHandler(CustomerServiceUnavailableException.class)
+    public org.springframework.http.ResponseEntity<ProblemDetail> customerServiceDown(CustomerServiceUnavailableException ex) {
+        return org.springframework.http.ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header("Retry-After", "10")
+                .body(ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
