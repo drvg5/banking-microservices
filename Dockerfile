@@ -5,6 +5,7 @@ COPY pom.xml .
 COPY customer-service/pom.xml customer-service/
 COPY account-service/pom.xml account-service/
 COPY transaction-service/pom.xml transaction-service/
+COPY notification-service/pom.xml notification-service/
 COPY api-gateway/pom.xml api-gateway/
 RUN mvn -B -q dependency:go-offline || true
 COPY . .

@@ -6,6 +6,7 @@ import com.bank.transaction.domain.TransactionType;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -13,8 +14,10 @@ import java.util.UUID;
 public final class TransactionDtos {
     private TransactionDtos() { }
 
+    /** An amount without a currency is meaningless. The worker checks it matches both accounts. */
     public record TransferRequest(@NotNull UUID fromAccountId, @NotNull UUID toAccountId,
-                                  @NotNull @DecimalMin("0.01") @Digits(integer = 15, fraction = 4) BigDecimal amount) { }
+                                  @NotNull @DecimalMin("0.01") @Digits(integer = 15, fraction = 4) BigDecimal amount,
+                                  @NotNull @Pattern(regexp = "[A-Za-z]{3}") String currency) { }
 
     public record SingleLegRequest(@NotNull UUID accountId,
                                    @NotNull @DecimalMin("0.01") @Digits(integer = 15, fraction = 4) BigDecimal amount) { }

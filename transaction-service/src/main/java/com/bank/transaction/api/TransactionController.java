@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,11 +23,19 @@ public class TransactionController {
         this.service = service;
     }
 
-    /** Idempotency-Key is mandatory: a retried POST must never move money twice. */
+    /**
+     * Asynchronous since Stage 2: answers 202 Accepted + Location as soon as the transfer is durably
+     * queued. Poll GET /api/transactions/{id} for the outcome (or listen to the events).
+     * Idempotency-Key is mandatory: a retried POST returns the same transaction, never a second one.
+     */
     @PostMapping("/transfers")
     public ResponseEntity<TransactionResponse> transfer(@RequestHeader("Idempotency-Key") String key,
                                                         @Valid @RequestBody TransferRequest request) {
-        return respond(service.transfer(key, request.fromAccountId(), request.toAccountId(), request.amount()));
+        Transaction tx = service.requestTransfer(key, request.fromAccountId(), request.toAccountId(),
+                request.amount(), request.currency());
+        return ResponseEntity.status(tx.isFinished() ? HttpStatus.OK : HttpStatus.ACCEPTED)
+                .location(URI.create("/api/transactions/" + tx.getId()))
+                .body(TransactionResponse.from(tx));
     }
 
     @PostMapping("/deposits")

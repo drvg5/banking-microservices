@@ -3,6 +3,9 @@ x-db-env: &db-env
   DB_USER: bank
   DB_PASSWORD: bank
 
+x-kafka-env: &kafka-env
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -42,14 +45,64 @@ services:
   transaction-service:
     build: { context: ., args: { SERVICE: transaction-service } }
     environment:
-      <<: *db-env
+      <<: [*db-env, *kafka-env]
       DB_URL: jdbc:postgresql://postgres:5432/transaction_db
       # Goes through Toxiproxy so we can inject latency and outages (see scripts/chaos.sh).
       ACCOUNT_SERVICE_URL: http://toxiproxy:8666
     depends_on:
       postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
       toxiproxy: { condition: service_started }
     ports: ["8083:8083"]
+
+  # Stage 2: consumes transaction events, idempotently.
+  notification-service:
+    build: { context: ., args: { SERVICE: notification-service } }
+    environment:
+      <<: [*db-env, *kafka-env]
+      DB_URL: jdbc:postgresql://postgres:5432/notification_db
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    ports: ["8084:8084"]
+
+  # Stage 2: single-node Kafka in KRaft mode (no ZooKeeper). Fine for learning; production runs
+  # 3+ brokers with replication.factor=3 and min.insync.replicas=2.
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # INTERNAL for containers (kafka:9092), EXTERNAL for tools on your machine (localhost:9094).
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Topics are declared by the services that own them. A typo must fail, not create a topic.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    ports: ["9094:9094"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  # Optional web UI for topics, messages and consumer lag: docker compose --profile tools up -d kafka-ui
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.4.2
+    profiles: ["tools"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    depends_on:
+      kafka: { condition: service_healthy }
+    ports: ["8090:8080"]
 
   # Chaos proxy between transaction-service and account-service (Stage 1).
   toxiproxy:
@@ -65,7 +118,8 @@ services:
       CUSTOMER_SERVICE_URL: http://customer-service:8081
       ACCOUNT_SERVICE_URL: http://account-service:8082
       TRANSACTION_SERVICE_URL: http://transaction-service:8083
-    depends_on: [customer-service, account-service, transaction-service]
+      NOTIFICATION_SERVICE_URL: http://notification-service:8084
+    depends_on: [customer-service, account-service, transaction-service, notification-service]
     ports: ["8080:8080"]
 
 volumes:

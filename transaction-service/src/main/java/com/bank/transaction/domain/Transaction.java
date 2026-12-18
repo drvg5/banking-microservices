@@ -44,6 +44,10 @@ public class Transaction {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** Wrapper type on purpose: null means "new", so save() inserts without a select first. */
+    @Version
+    private Long version;
+
     protected Transaction() { }
 
     public Transaction(String idempotencyKey, TransactionType type, UUID fromAccountId, UUID toAccountId,
@@ -82,6 +86,8 @@ public class Transaction {
         this.failureReason = reason;
         this.updatedAt = Instant.now();
     }
+
+    public boolean isFinished() { return status != TransactionStatus.PENDING; }
 
     public UUID getId() { return id; }
     public String getIdempotencyKey() { return idempotencyKey; }
