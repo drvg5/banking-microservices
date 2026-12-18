@@ -14,6 +14,24 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    producer:
+      # Wait for all in-sync replicas. With idempotence on, a producer retry can't create a duplicate
+      # or reorder messages within a partition.
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000          # don't hang the relay if the broker is unreachable
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+        linger.ms: 5
+    consumer:
+      auto-offset-reset: earliest   # a brand-new consumer group starts from the beginning
+      # enable-auto-commit is false by default in Spring Kafka: offsets are committed by the container
+      # AFTER the listener returns, never on a timer before the work is done.
+    listener:
+      ack-mode: record
 
 clients:
   account-service:
@@ -60,6 +78,21 @@ resilience4j:
       accountService:
         max-concurrent-calls: 20              # at most 20 of the ~200 Tomcat threads may wait on account-service
         max-wait-duration: 50ms
+
+outbox:
+  relay:
+    poll-interval-ms: 200
+    batch-size: 100
+  retention: 7d
+
+transfers:
+  worker:
+    concurrency: 3
+    # Redelivery backoff: 1s, 2s, 4s, 8s, 16s, 30s (~1 minute in total), then dead-letter topic.
+    # Longer than the breaker's 10s open window, so a short account-service outage heals by itself.
+    max-retries: 6
+    initial-backoff: 1s
+    max-backoff: 30s
 
 management:
   endpoints:

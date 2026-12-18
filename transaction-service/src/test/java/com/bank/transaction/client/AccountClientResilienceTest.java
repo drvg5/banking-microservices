@@ -1,6 +1,7 @@
 package com.bank.transaction.client;
 
 import com.bank.transaction.domain.TransactionRepository;
+import com.bank.transaction.outbox.OutboxRepository;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
@@ -34,6 +35,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
                 + "org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration,"
                 + "org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration,"
                 + "org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration",
+        // No broker in this test: don't create topics, start listeners or run the outbox relay.
+        "spring.kafka.admin.auto-create=false",
+        "spring.kafka.listener.auto-startup=false",
+        "outbox.relay.enabled=false",
         "clients.account-service.read-timeout=300ms",
         "resilience4j.retry.instances.accountService.wait-duration=10ms",
         "resilience4j.circuitbreaker.instances.accountService.slow-call-duration-threshold=250ms"
@@ -58,6 +63,9 @@ class AccountClientResilienceTest {
 
     @MockitoBean
     TransactionRepository transactionRepository;
+
+    @MockitoBean
+    OutboxRepository outboxRepository;
 
     @Autowired
     AccountClient client;

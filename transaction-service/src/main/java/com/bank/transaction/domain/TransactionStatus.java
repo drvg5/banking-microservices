@@ -1,8 +1,9 @@
 package com.bank.transaction.domain;
 
 /**
- * PENDING     -> in progress, or in doubt: a remote step timed out and its outcome is unknown.
- *               Never compensated blindly; a recovery process retries the step with the same key (Stage 3).
+ * PENDING     -> accepted and queued, in progress, or in doubt (a remote step's outcome is unknown).
+ *               Never compensated blindly. From Stage 2 the transfer worker retries the same steps with the
+ *               same keys; if retries run out the message goes to a dead-letter topic (Stage 3 adds recovery).
  * COMPLETED   -> all legs succeeded
  * FAILED      -> nothing moved (first leg rejected)
  * COMPENSATED -> debit succeeded, credit failed, debit was reversed

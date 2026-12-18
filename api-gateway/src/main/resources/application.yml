@@ -35,6 +35,10 @@ spring:
               uri: ${TRANSACTION_SERVICE_URL:http://localhost:8083}
               predicates:
                 - Path=/api/transactions/**
+            - id: notification-service
+              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/notifications/**
 
 management:
   endpoints:
